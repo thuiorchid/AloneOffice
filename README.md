@@ -1,46 +1,156 @@
-<!--
-SPDX-FileCopyrightText: Euro-Office contributors
-SPDX-License-Identifier: AGPL-3.0-only
--->
+
+
+\<!-- SPDX-FileCopyrightText: Euro-Office contributors -->
+
+\<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
+[English](README.md) | [Português (Brasil)](README.pt-BR.md)
 
 # AloneOffice
 
-**AloneOffice** is a lightweight, single-user, single-process fork of [Euro-Office / ONLYOFFICE DocumentServer](https://github.com/Euro-Office/DocumentServer) (`9.4.0`), engineered specifically for low-end home servers (2–4 GB RAM).
+AloneOffice is a free and open-source, self-hosted office suite designed for people who work on their own and don't need collaborative editing.
 
-It delivers **Word (`.docx`, `.odt`, `.doc`)**, **Spreadsheets (`.xlsx`, `.ods`, `.xls`, `.csv`)**, **Presentations (`.pptx`, `.odp`, `.ppt`)**, and **PDF** editing/viewing with **zero PostgreSQL, zero RabbitMQ, and zero Redis**, consuming **~140–165 MiB RAM** idle (down from `~2.54 GiB` upstream) and **3.77 GB** on disk via a multi-stage Ubuntu 24.04 Docker image (down from `9.28–12.7 GB`).
+AloneOffice is based on [Euro-Office](https://github.com/Euro-Office/DocumentServer), retaining its full-featured applications for documents, spreadsheets, presentations and PDF files. The main difference is that AloneOffice removes the collaborative editing features and infrastructure that a single-user setup does not need, in exchange for a much lighter server footprint.
 
-## Architecture Overview
+## Why AloneOffice?
+
+Self-hosting an office suite often means choosing between:
+
+1. One of the established FOSS office suites (such as Collabora or ONLYOFFICE/Euro-Office), which provide the editing features, file-format compatibility and browser experience people expect. However, these suites are generally designed to support multiple people editing the same document simultaneously. That means maintaining infrastructure for collaborative sessions, synchronization, message queues, databases and other background services — even when the server is only being used by one person.
+2. A smaller or less mature alternative that promises a lighter footprint but often comes with trade-offs in stability, document compatibility, editing features or integration with file servers (including WOPI support).
+
+Our research into self-hosted FOSS office suites exposed a gap between these options: **a full-featured, mature office editor that does not need to carry the server-side overhead of simultaneous collaborative editing.** AloneOffice is built to fill that gap.
+
+## Features and trade-offs
+
+AloneOffice is based on Euro-Office, so it does not need to reinvent its document editors or sacrifice their existing functionality.
+
+| Capability                                     | AloneOffice             | Collabora Online | Euro-Office | [BetterOffice](https://github.com/openooxml/betteroffice) / [BuzzMoody Office](https://github.com/BuzzMoody/Office) / [CasualOffice](https://github.com/CasualOffice) |
+| ---------------------------------------------- | ----------------------- | ---------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Good-quality editor                            | ✅ (fork of Euro-Office) | ✅                | ✅           | ❌ (vibe-coded)                                                                                                                                                        |
+| Browser-side editor rendering                  | ✅                       | ❌                | ✅           | ✅                                                                                                                                                                     |
+| No simultaneous collaborative editing overhead | ✅                       | ❌                | ❌           | ✅                                                                                                                                                                     |
+| WOPI integration                               | ✅                       | ✅                | ✅           | ❌ generally no                                                                                                                                                        |
+
+### Supported applications and formats
+
+AloneOffice retains the office applications provided by Euro-Office:
+
+| Application       | File formats                                |
+| ----------------- | ------------------------------------------- |
+| **Documents**     | `.docx`, `.odt`, `.doc`                     |
+| **Spreadsheets**  | `.xlsx`, `.ods`, `.xls`, `.csv`             |
+| **Presentations** | `.pptx`, `.odp`, `.ppt`                     |
+| **PDF**           | Viewing and supported editing functionality |
+
+## Architecture overview
+
+AloneOffice integrates with an existing file server. It does not replace your file manager, authentication system or file storage.
+
+When you open a document, the file server launches AloneOffice in your browser and grants it access to the file. The file is locked server-side while it is being edited, preventing conflicting modifications. The editor itself runs in the browser, and changes are saved back to the original file server. This avoids requiring the server to render and transmit every editing action.
 
 ```mermaid
 flowchart LR
-    Client["Browser / Nextcloud / OpenCloud"] -->|HTTP / WebSocket| Nginx["nginx (:80)"]
-    Nginx -->|/hosting/wopi/*, /coauthoring/*, /web-apps/*| DocService["Node.js DocService (Single Process)"]
-    DocService <-->|In-Memory Maps| MemDB["memoryConnector.js (task_result, doc_changes)"]
-    DocService <-->|In-Process EventEmitter| MemQ["taskqueueMemory.js + pubsubMemory.js"]
-    MemQ --> Converter["FileConverter (In-Process)"]
-    Converter -->|Spawn on demand| X2T["x2t (C++ Document Engine)"]
+    User["User"] -->|"Opens a document"| FileServer["File server<br/>Authentication, permissions and storage"]
+    FileServer -->|"Launches editor and manages file lock"| Browser["Browser<br/>AloneOffice editor"]
+    Browser <-->|"WOPI / integration API"| DocService["AloneOffice<br/>Node.js DocService"]
+    DocService -->|"On-demand conversion"| X2T["Document engine<br/>(x2t)"]
 ```
 
-## Key Features
+This division of responsibilities keeps the system straightforward:
 
-- **Zero external infrastructure:** Replaces PostgreSQL, RabbitMQ, and Redis with in-memory adapters (`DB_TYPE=memory`, `QUEUE_TYPE=memory`, `IN_PROCESS_CONVERTER=true`).
-- **Plug-and-play fonts & WOPI keys:** Pre-installs Microsoft Core Fonts (`ttf-mscorefonts-installer`), builds `AllFonts.js` + `FileConverter/bin/AllFonts.js`, and auto-generates 2048-bit RSA WOPI `<proof-key>` pairs on first boot.
-- **Dual protocol support:** Works with **WOPI** (OpenCloud, etc.) and **DocumentServer API + JWT** (Nextcloud `eurooffice-nextcloud`).
-- **Configurable URLs & IPv4:** No hardcoded domains or relays—supports any domain relay or LAN IPv4 via `WOPI_HOST`, `WOPI_FRAME_ANCESTORS`, and `ALLOW_PRIVATE_IP_ADDRESS`.
-- **Two build/runtime profiles:** `office-suite` (Word, Excel, PowerPoint, PDF — default) and `word-only` (DOCX only).
+- **File server:** Owns the files, authentication, permissions and storage.
+- **AloneOffice:** Provides the office applications and document processing.
+- **Browser:** Runs the editing interface and handles document interaction.
 
-## Quick Start (Docker Compose)
+### File server integration
+
+[**OpenCloud**](https://opencloud.eu/) is the recommended starting point for a lightweight self-hosted setup. For deployments where minimizing server overhead is a priority, OpenCloud's minimalist architecture and WOPI integration make it a closer fit for AloneOffice. This combination has been tested.
+
+**Nextcloud** is also supported through the existing `eurooffice-nextcloud` integration, which uses the Document Server API and JWT authentication rather than WOPI.
+
+## A lighter server architecture
+
+The upstream Euro-Office architecture relies on external services such as PostgreSQL, RabbitMQ and Redis, along with multiple background processes. AloneOffice replaces the relevant database and queue components with in-memory and in-process implementations, consolidating the main runtime into a single Node.js DocService process.
+
+Document conversion is handled by the existing document engine and invoked when needed.
+
+This removes the need to operate several separate services just to provide an individual editing session.
+
+## Performance results
+
+Initial measurements comparing the current AloneOffice implementation with the Euro-Office upstream baseline:
+
+| Metric              | Euro-Office baseline |       AloneOffice |
+| ------------------- | -------------------: | ----------------: |
+| Idle RAM usage      |              \~1 GiB | **\~140–165 MiB** |
+| Runtime process IDs |                \~204 |          **\~25** |
+| Docker image size   |         9.28–12.7 GB |       **3.77 GB** |
+| External PostgreSQL |             Required |  **Not required** |
+| External RabbitMQ   |             Required |  **Not required** |
+| External Redis      |             Required |  **Not required** |
+
+In this test environment, AloneOffice uses approximately **84–86% less RAM while idle** than the measured upstream baseline.
+
+These are measurements from the current build and test environment, not universal hardware requirements or performance guarantees. Actual resource consumption depends on the documents being processed, workload and deployment configuration.
+
+## Getting started
+
+The easiest way to deploy AloneOffice is with Docker Compose.
 
 ```bash
 cp docker-compose.yml compose.yml
-# Edit WOPI_FRAME_ANCESTORS / JWT_SECRET if needed, then:
+```
+
+Configure the required environment variables, especially the allowed embedding origins (`WOPI_FRAME_ANCESTORS`) and authentication settings where applicable.
+
+Build and start the service:
+
+```bash
 docker compose up -d --build
+```
+
+Check its health:
+
+```bash
 curl -sf http://localhost:8080/healthcheck
 ```
 
+For complete installation and integration instructions, see the [Setup Tutorials](docs/TUTORIALS.md).
+
 ## Documentation
 
-- [Setup Tutorials (ReCasaOS + OpenCloud, ReCasaOS + Nextcloud, Bare-Metal Ubuntu/Debian)](docs/TUTORIALS.md)
-- [Maintainer & AI Agent Rebase Guide](docs/REBASE_GUIDE.md)
-- [Upstream Baseline vs AloneOffice Benchmarks](docs/BASELINE.md)
-- [License & Attribution](LICENSE) (AGPL-3.0-only)
+| Document                             | Description                                                                          |
+| ------------------------------------ | ------------------------------------------------------------------------------------ |
+| [Setup Tutorials](docs/TUTORIALS.md) | Installation and integration with OpenCloud, Nextcloud and bare-metal Ubuntu/Debian. |
+| [Architecture](docs/ARCHITECTURE.md) | Technical overview of the simplified runtime.                                        |
+| [Rebase Guide](docs/REBASE_GUIDE.md) | Maintaining the fork and incorporating upstream changes.                             |
+| [License & Attribution](LICENSE)     | Licensing and upstream acknowledgements.                                             |
+
+## Development transparency of AI usage
+
+This is an AI-assisted project. AloneOffice was mainly developed using Google's [Antigravity](https://antigravity.google/) development environment and its integrated AI agents participated throught the process of generation, implementation and modification of the codebase. As with any AI-assisted software project, as much as i have ran tests, generated code may contain mistakes or security issues as any other software.
+
+## Origin and licensing
+
+AloneOffice is a modified fork of [Euro-Office](https://github.com/Euro-Office/DocumentServer), based on **Euro-Office 9.4.0**.
+
+Modifications began on **December 29, 2026**. The main changes include:
+
+- Removing the simultaneous collaborative editing model in favor of individual editing sessions.
+- Replacing the relevant external database and message-queue infrastructure with in-memory implementations.
+- Consolidating the main runtime into a single Node.js DocService process.
+- Simplifying document conversion and background processing.
+- Reducing idle resource consumption and deployment complexity.
+- Rebranding the application as AloneOffice.
+
+AloneOffice is not an official Euro-Office release and is not affiliated with or endorsed by the Euro-Office maintainers.
+
+### License
+
+AloneOffice is distributed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**, retaining the license of its Euro-Office upstream.
+
+The original license file, applicable copyright notices and third-party attributions are preserved. Copyright and licensing information belonging to Euro-Office and other upstream contributors remains applicable to their respective contributions.
+
+See [LICENSE](LICENSE) for the full license text.
+
