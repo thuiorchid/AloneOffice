@@ -21,12 +21,12 @@ Our research into self-hosted FOSS office suites exposed a gap between these opt
 
 AloneOffice is based on Euro-Office, so it does not need to reinvent its document editors or sacrifice their existing functionality.
 
-| Capability                                     | AloneOffice             | Collabora Online | Euro-Office | [BetterOffice](https://github.com/openooxml/betteroffice) / [BuzzMoody Office](https://github.com/BuzzMoody/Office) / [CasualOffice](https://github.com/CasualOffice) |
-| ---------------------------------------------- | ----------------------- | ---------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Good-quality editor                            | ✅ (fork of Euro-Office) | ✅                | ✅           | ❌ (vibe-coded)                                                                                                                                                        |
-| Browser-side editor rendering                  | ✅                       | ❌                | ✅           | ✅                                                                                                                                                                     |
-| No simultaneous collaborative editing overhead | ✅                       | ❌                | ❌           | ✅                                                                                                                                                                     |
-| WOPI integration                               | ✅                       | ✅                | ✅           | ❌ generally no                                                                                                                                                        |
+| Capability                                     | AloneOffice             | Collabora Online | Euro-Office | [BetterOffice](https://github.com/openooxml/betteroffice) / [CasualOffice](https://github.com/CasualOffice) | [ranuts/document](https://github.com/ranuts/document) |
+| ---------------------------------------------- | ----------------------- | ---------------- | ----------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Well-established editor                        | ✅ (fork of Euro-Office) | ✅                | ✅           | ❌                                                                                                           | ✅ (fork of OnlyOffice)                                |
+| Browser-side editor rendering                  | ✅                       | ❌                | ✅           | Yes                                                                                                         | ✅                                                     |
+| No simultaneous collaborative editing overhead | ✅                       | ❌                | ❌           | ❌                                                                                                           | ✅                                                     |
+| WOPI integration                               | ✅                       | ✅                | ✅           | ✅                                                                                                           | ❌                                                     |                                                                                                                                            |
 
 ### Supported applications and formats
 
