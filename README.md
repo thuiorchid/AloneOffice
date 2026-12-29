@@ -6,7 +6,7 @@
 
 AloneOffice is a free and open-source, self-hosted office suite designed for people who work on their own and don't need collaborative editing.
 
-AloneOffice is based on [Euro-Office](https://github.com/Euro-Office/DocumentServer), retaining its full-featured applications for documents, spreadsheets, presentations and PDF files. The main difference is that AloneOffice removes the collaborative editing features and infrastructure that a single-user setup does not need, in exchange for a much lighter server footprint.
+AloneOffice is based on [Euro-Office](https://github.com/Euro-Office/DocumentServer), retaining its engine and features for editing applications for documents, spreadsheets, presentations and PDF files. The main difference is that AloneOffice removes the collaborative editing features and infrastructure that a single-user setup does not need, in exchange for a much lighter server footprint.
 
 ## Why AloneOffice?
 
