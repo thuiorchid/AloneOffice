@@ -1,41 +1,46 @@
 <!--
-SPDX-FileCopyrightText: 2026 Euro-Office contributors
+SPDX-FileCopyrightText: Euro-Office contributors
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
-[![License: AGPL-3.0-only with additional terms](https://img.shields.io/badge/License-AGPL--3.0--only%20with%20additional%20terms-green.svg?style=flat)](LICENSE)
+# AloneOffice
 
-# Euro-Office
-**Your sovereign office**
+**AloneOffice** is a lightweight, single-user, single-process fork of [Euro-Office / ONLYOFFICE DocumentServer](https://github.com/Euro-Office/DocumentServer) (`9.4.0`), engineered specifically for low-end home servers (2–4 GB RAM).
 
-[Learn more.](https://github.com/Euro-Office/)
+It delivers **Word (`.docx`, `.odt`, `.doc`)**, **Spreadsheets (`.xlsx`, `.ods`, `.xls`, `.csv`)**, **Presentations (`.pptx`, `.odp`, `.ppt`)**, and **PDF** editing/viewing with **zero PostgreSQL, zero RabbitMQ, and zero Redis**, consuming **~140–165 MiB RAM** idle (down from `~2.54 GiB` upstream) and **3.77 GB** on disk via a multi-stage Ubuntu 24.04 Docker image (down from `9.28–12.7 GB`).
 
-## Install
+## Architecture Overview
 
-The Document Server is not a standalone application and needs a platform such as Nextcloud that stores the files.
-
-* **Nextcloud Office**: signed builds for production use, with APT and DNF package repositories, available on [nextcloud-releases/Office-DocumentServer](https://github.com/nextcloud-releases/Office-DocumentServer/releases)
-* **Euro-Office**: community builds for testing and contributing, available as deb/rpm on the [releases](https://github.com/Euro-Office/DocumentServer/releases/latest) page and as the `ghcr.io/euro-office/documentserver` container image
-
-See the [installation guide](https://euro-office.github.io/documentation/installation/) in the [official documentation](https://euro-office.github.io/documentation/) for step-by-step instructions.
-
-## Get involved
-Get involved! You can file issues, propose pull requests and more. We are looking forward to make the digital sovereign office space better than ever before!
-
-### Try out
-We currently provide a docker image for testing and integration purposes. Check the [releases](https://github.com/Euro-Office/DocumentServer/releases) for deb/rpm packages.
-
-```
-docker pull ghcr.io/euro-office/documentserver:latest
-docker run -i -t -d -p 8080:80 --restart=always -e EXAMPLE_ENABLED=true -e JWT_SECRET=my_long_jwt_secret_at_least_32_chars ghcr.io/euro-office/documentserver:latest
+```mermaid
+flowchart LR
+    Client["Browser / Nextcloud / OpenCloud"] -->|HTTP / WebSocket| Nginx["nginx (:80)"]
+    Nginx -->|/hosting/wopi/*, /coauthoring/*, /web-apps/*| DocService["Node.js DocService (Single Process)"]
+    DocService <-->|In-Memory Maps| MemDB["memoryConnector.js (task_result, doc_changes)"]
+    DocService <-->|In-Process EventEmitter| MemQ["taskqueueMemory.js + pubsubMemory.js"]
+    MemQ --> Converter["FileConverter (In-Process)"]
+    Converter -->|Spawn on demand| X2T["x2t (C++ Document Engine)"]
 ```
 
-### Building
+## Key Features
 
-Our build steps and processes are documented in https://github.com/Euro-Office/DocumentServer/tree/main/build. For development there are more detailed steps to build and run individual components in https://github.com/Euro-Office/DocumentServer/tree/main/develop 
+- **Zero external infrastructure:** Replaces PostgreSQL, RabbitMQ, and Redis with in-memory adapters (`DB_TYPE=memory`, `QUEUE_TYPE=memory`, `IN_PROCESS_CONVERTER=true`).
+- **Plug-and-play fonts & WOPI keys:** Pre-installs Microsoft Core Fonts (`ttf-mscorefonts-installer`), builds `AllFonts.js` + `FileConverter/bin/AllFonts.js`, and auto-generates 2048-bit RSA WOPI `<proof-key>` pairs on first boot.
+- **Dual protocol support:** Works with **WOPI** (OpenCloud, etc.) and **DocumentServer API + JWT** (Nextcloud `eurooffice-nextcloud`).
+- **Configurable URLs & IPv4:** No hardcoded domains or relays—supports any domain relay or LAN IPv4 via `WOPI_HOST`, `WOPI_FRAME_ANCESTORS`, and `ALLOW_PRIVATE_IP_ADDRESS`.
+- **Two build/runtime profiles:** `office-suite` (Word, Excel, PowerPoint, PDF — default) and `word-only` (DOCX only).
 
-## Origin and licence
+## Quick Start (Docker Compose)
 
-Euro-Office is based on the original ONLYOFFICE software developed by Ascensio System SIA ([ONLYOFFICE/DocumentServer](https://github.com/ONLYOFFICE/DocumentServer)). Euro-Office is not affiliated with, endorsed by, or sponsored by Ascensio System SIA. ONLYOFFICE is a trademark of Ascensio System SIA.
+```bash
+cp docker-compose.yml compose.yml
+# Edit WOPI_FRAME_ANCESTORS / JWT_SECRET if needed, then:
+docker compose up -d --build
+curl -sf http://localhost:8080/healthcheck
+```
 
-Euro-Office is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only) with the additional terms under its Section 7 in [LICENSE](LICENSE): retention of notices and attribution, modification notices, legal notices in user interfaces, no trademark licence, and CC BY-SA 4.0 for non-code content. Each component repository lists the changes made by the Euro-Office contributors in its `MODIFICATIONS.txt`; the packages and images ship the combined record next to `NOTICE`.
+## Documentation
+
+- [Setup Tutorials (ReCasaOS + OpenCloud, ReCasaOS + Nextcloud, Bare-Metal Ubuntu/Debian)](docs/TUTORIALS.md)
+- [Maintainer & AI Agent Rebase Guide](docs/REBASE_GUIDE.md)
+- [Upstream Baseline vs AloneOffice Benchmarks](docs/BASELINE.md)
+- [License & Attribution](LICENSE) (AGPL-3.0-only)

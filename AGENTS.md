@@ -1,3 +1,25 @@
+## AloneOffice Fork & Rebase Instructions (READ FIRST)
+
+**AloneOffice** is a single-user, single-process fork of Euro-Office DocumentServer (`9.4.0`). Before modifying code or rebasing onto a new upstream Euro-Office / ONLYOFFICE release, read [`docs/REBASE_GUIDE.md`](docs/REBASE_GUIDE.md) in full.
+
+### Modified Components & Non-Negotiable Invariants
+- **Superproject (`AloneOffice`)**: `Dockerfile` (multi-stage Ubuntu 24.04 runtime), `docker-compose.yml`, `develop/entrypoint-aloneoffice.sh`, `scripts/install-aloneoffice.sh`, `scripts/mock_wopi_host.py`, `docs/REBASE_GUIDE.md`, `docs/TUTORIALS.md`, `README.md`.
+- **`server` submodule** (base `519592a1`):
+  - `DocService/sources/databaseConnectors/memoryConnector.js` + `baseConnector.js`: `DB_TYPE=memory` adapter. Must preserve `withTaskResultLock` boolean return, `insertChanges` (`ch.change ?? ch.change_data`, `ch.time ?? ch.change_date`, `user.username ?? user.name`, `changeIndex`), and `deleteChangesIf` `EXISTS (...) AND` prefix stripping.
+  - `DocService/sources/pubsubMemory.js` + `Common/sources/taskqueueMemory.js` + `server.js`: `QUEUE_TYPE=memory` + `IN_PROCESS_CONVERTER` (`FileConverter/sources/converter.run()`). Must preserve `setVisibilityTimeout`, nack redelivery, and 3rd-arg `isDeliveryLive` predicate in `addResponse`.
+  - `DocService/sources/wopiClient.js`, `wopiUtils.js`, `canvasservice.js`, `DocsCoServer.js`, `Common/sources/commondefines.js`: `PRODUCT_PROFILE` (`word-only` / `office-suite`) filtering, `wopi.frameAncestors` (`WOPI_FRAME_ANCESTORS`) CSP, `PutFile` error propagation, token redaction, `access_token_ttl` disconnect, and `PRODUCT_VERSION` override.
+- **`web-apps` submodule** (base `4739694155`):
+  - `build/scripts/lib/product-profile.js` + `build-pipeline.js` + `deploy-*.js` + `verify-*.mjs`: profile-aware build/verification gates (`APP_TITLE_TEXT=AloneOffice`).
+  - `apps/api/wopi/editor-wopi.ejs`: `singleUser` mode (`review`/`comment`/`chat` disabled, `forcesave: true`, `postMessageOrigin` fallback to `wopiSrc` origin).
+
+### Rebase Verification Gate
+After any upstream rebase, you MUST verify:
+1. `cd web-apps/build && npm ci && PRODUCT_PROFILE=office-suite APP_TITLE_TEXT=AloneOffice BUILD_ROOT=/tmp/ao-build node scripts/build-pipeline.js`
+2. `cd server && node --test tests/unit/wopi*.js tests/unit/taskqueue*.js`
+3. `docker build -f Dockerfile -t aloneoffice:test .` followed by `/healthcheck` and `/hosting/discovery` checks.
+
+---
+
 ## What this repo is
 
 DocumentServer is the master orchestrator for the Euro-Office ecosystem. It manages all submodules, docker orchestration, and workspace-level build configurations.
