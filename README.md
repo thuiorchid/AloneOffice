@@ -1,9 +1,5 @@
 
 
-\<!-- SPDX-FileCopyrightText: Euro-Office contributors -->
-
-\<!-- SPDX-License-Identifier: AGPL-3.0-only -->
-
 [English](README.md) | [Português (Brasil)](README.pt-BR.md)
 
 # AloneOffice
