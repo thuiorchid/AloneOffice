@@ -204,8 +204,8 @@ services:
         # runs on EVERY start, so changed variables are applied to an existing install
         cat > /docker-entrypoint-hooks.d/before-starting/10-settings.sh <<'EOF_HOOK'
         #!/bin/sh
-        # after a restart the database may still be booting: wait for it (up to 2 minutes)
-        timeout 120 sh -c 'until php -r "exit(@fsockopen(\"db\",5432)?0:1);" >/dev/null 2>&1; do sleep 2; done' || true
+        # after a restart wait until PostgreSQL is accepting queries AND Nextcloud can reach it
+        timeout 120 sh -c 'until php /var/www/html/occ status >/dev/null 2>&1; do sleep 2; done' || true
 
         # address settings, derived from PUBLIC_URL and SERVER_IP
         printenv PUBLIC_URL | sed 's|^https://||; s|:443||' | xargs -I{} php /var/www/html/occ config:system:set overwritehost --value={}

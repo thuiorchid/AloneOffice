@@ -149,6 +149,7 @@ RUN rm -f /etc/nginx/sites-enabled/default \
              /usr/share/aloneoffice/opencloud-init.sh \
              /usr/bin/documentserver-generate-allfonts.sh \
              /usr/bin/documentserver-flush-cache.sh && \
+    sed -i 's/^user www-data;/user ds;/' /etc/nginx/nginx.conf && \
     fc-cache -f && \
     nginx -t
 
