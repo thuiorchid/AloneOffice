@@ -6,11 +6,16 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: aloneoffice:latest
+    image: thuiorchid/aloneoffice:latest
     container_name: aloneoffice
     restart: unless-stopped
     ports:
       - "${ALONEOFFICE_PORT:-8080}:80"
+    volumes:
+      # Optional: mount a host folder to inspect the curated Google/Office fonts
+      # or drop your own .ttf/.otf/.ttc files (e.g. Calibri, Century Gothic, Helvetica, Goldplay).
+      # AloneOffice auto-detects font changes via SHA-256 on startup with zero delay when unchanged.
+      - "${ALONEOFFICE_FONTS_DIR:-./custom-fonts}:/custom-fonts"
     environment:
       # office-suite (Word + Excel + PowerPoint + PDF) or word-only (DOCX only)
       PRODUCT_PROFILE: "${PRODUCT_PROFILE:-office-suite}"
@@ -35,4 +40,5 @@ services:
       test: ["CMD", "curl", "-sf", "http://localhost/healthcheck"]
       interval: 10s
       timeout: 5s
+      start_period: 90s
       retries: 6

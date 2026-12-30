@@ -13,44 +13,181 @@ All URLs, relay domains, and IPv4 addresses are configured via environment varia
 
 ---
 
+## Custom Fonts (`/custom-fonts`)
+
+AloneOffice ships with **158 curated Latin-ready font families** pre-indexed out of the box (MS Core Fonts, 100 Google Fonts families in static Regular/Bold/Italic/BoldItalic `.ttf`, and open metric-compatible Office equivalents such as `Carlito` ≈ Calibri, `Caladea` ≈ Cambria, `URW Gothic` / `TeX Gyre Adventor` ≈ Century Gothic, `Nimbus Sans` / `TeX Gyre Heros` ≈ Helvetica, `Nimbus Mono PS` / `TeX Gyre Cursor` / `Courier Prime` ≈ Courier).
+
+To add your own `.ttf`, `.otf`, or `.ttc` fonts (such as proprietary `Calibri`, `Century Gothic`, `Helvetica`, or `Goldplay`):
+1. Bind-mount a host directory to `/custom-fonts` (e.g. `/DATA/AppData/aloneoffice/fonts:/custom-fonts`).
+2. On first boot, AloneOffice seeds that folder with its default curated font packs while preserving your host user permissions.
+3. Drop new `.ttf` / `.otf` / `.ttc` files into that folder and restart `aloneoffice`. The entrypoint compares a SHA-256 fingerprint of `/custom-fonts`:
+   - **No changes:** `0s` overhead on boot.
+   - **Changes detected:** automatically runs upstream `documentserver-generate-allfonts.sh` to update `AllFonts.js` and `font_selection.bin` without modifying any engine or UI source code.
+
+---
+
 ## Tutorial 1: ReCasaOS + OpenCloud (WOPI)
 
-### 1. Build or pull the AloneOffice image
-```bash
-git clone --recursive https://github.com/thuiorchid/AloneOffice
-cd AloneOffice
-docker build -t aloneoffice:latest .
-```
+Because ReCasaOS assigns one HTTPS relay subdomain per installed app, deploy **AloneOffice** first and **OpenCloud** second sharing `aloneoffice_network`. AloneOffice serves `http://aloneoffice/opencloud-init.sh` internally so OpenCloud configures its CSP, `app-registry.yaml` (enabling **+ New** document creation), and first-boot `opencloud init` in a single line.
 
-### 2. Deploy AloneOffice in ReCasaOS (Custom App / Docker Compose)
-In ReCasaOS, create a Custom App (or import Compose) using:
+### 1. Deploy `aloneoffice.yaml` in ReCasaOS (and enable Web Sharing)
 
 ```yaml
+name: aloneoffice
+
+# ====== EDIT HERE ======
+x-settings:
+  opencloud_url: &opencloud_url https://opencloud.YOUR_BOX.box.recasaos.org
+  aloneoffice_port: &aloneoffice_port "9281"
+# =======================
+
 services:
   aloneoffice:
-    image: thuiorchid/aloneoffice:latest
+    cpu_shares: 90
     container_name: aloneoffice
+    image: thuiorchid/aloneoffice:latest
+    pull_policy: if_not_present
     restart: unless-stopped
-    ports:
-      - "9280:80"
+    deploy:
+      resources:
+        limits:
+          memory: 3293M
     environment:
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
       PRODUCT_PROFILE: office-suite
       WOPI_ENABLED: "true"
-      ALLOW_PRIVATE_IP_ADDRESS: "true"
-      # Add EVERY origin where users open OpenCloud (relay domain AND/OR LAN IPv4):
-      WOPI_FRAME_ANCESTORS: "https://opencloud.example.box.recasaos.org http://192.168.1.50:9200"
-      # Optional: set WOPI_HOST only if behind a proxy that strips Host/X-Forwarded-* headers
-      # WOPI_HOST: "https://aloneoffice.example.box.recasaos.org"
+      WOPI_FRAME_ANCESTORS: *opencloud_url
+    volumes:
+      - type: bind
+        source: /DATA/AppData/aloneoffice/fonts
+        target: /custom-fonts
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 90s
+      retries: 6
+    logging:
+      driver: json-file
+      options:
+        max-file: "2"
+        max-size: 5m
+    ports:
+      - mode: ingress
+        target: 80
+        published: *aloneoffice_port
+        protocol: tcp
+    networks:
+      - aloneoffice_network
+
+networks:
+  aloneoffice_network:
+    name: aloneoffice_network
+    driver: bridge
+
+x-casaos:
+  author: self
+  category: self
+  icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/onlyoffice.png
+  index: /
+  is_uncontrolled: true
+  main: aloneoffice
+  port_map: *aloneoffice_port
+  scheme: http
+  store_app_id: aloneoffice
+  title:
+    custom: AloneOffice
 ```
 
-### 3. Connect OpenCloud to AloneOffice
-In your OpenCloud ReCasaOS Compose (`opencloud` service):
-1. Point OpenCloud's collaboration/WOPI app to AloneOffice:
-   - `COLLABORATION_WOPI_SRC` (or `WEB_OPTION_COLLABORATION_WOPI_SRC`): `http://<SERVER_LAN_IP>:9280/hosting/discovery` (or your public AloneOffice relay URL `https://aloneoffice.<box>.box.recasaos.org/hosting/discovery`).
-   - `COLLABORATION_APP_ADDR`: `aloneoffice` / `http://<SERVER_LAN_IP>:9280`
-   - Ensure `PROXY_CSP_CONFIG_FILE_LOCATION` or OpenCloud CSP allows `frame-src` to your AloneOffice URL.
-2. Enable ReCasaOS Web Sharing on both `opencloud` and `aloneoffice` if accessing remotely via relay.
-3. Optional: Install the OpenCloud `office-home` web extension in `$OC_DATA_DIR/web/assets/apps/` to enable "New Document / Spreadsheet / Presentation" creation buttons.
+### 2. Deploy `opencloud.yaml` in ReCasaOS (and enable Web Sharing)
+
+```yaml
+name: opencloud
+
+# ====== EDIT HERE ======
+x-settings:
+  opencloud_url: &opencloud_url https://opencloud.YOUR_BOX.box.recasaos.org
+  aloneoffice_url: &aloneoffice_url https://aloneoffice.YOUR_BOX.box.recasaos.org
+  proxy_tls: &proxy_tls "true" # use "false" for plain HTTP LAN access
+  web_port: &web_port "9200"
+  wopi_port: &wopi_port "9300"
+  admin_password: &admin_password CHANGE_ME_ADMIN_PASSWORD
+# =======================
+
+services:
+  opencloud:
+    cpu_shares: 90
+    container_name: opencloud
+    image: opencloudeu/opencloud-rolling:latest
+    user: "0:0"
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 3293M
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - until wget -qO /tmp/init.sh http://aloneoffice/opencloud-init.sh; do sleep 1; done && exec sh /tmp/init.sh
+    environment:
+      COLLABORATION_APP_ADDR: *aloneoffice_url
+      COLLABORATION_APP_NAME: AloneOffice
+      COLLABORATION_APP_PRODUCT: OnlyOffice
+      COLLABORATION_HTTP_ADDR: 0.0.0.0:9300
+      COLLABORATION_WOPI_SRC: http://opencloud:9300
+      IDM_ADMIN_PASSWORD: *admin_password
+      OC_ADD_RUN_SERVICES: collaboration
+      OC_INSECURE: "true"
+      OC_URL: *opencloud_url
+      PROXY_CSP_CONFIG_FILE_LOCATION: /etc/opencloud/csp.yaml
+      PROXY_HTTP_ADDR: 0.0.0.0:9200
+      PROXY_TLS: *proxy_tls
+      STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY: auto
+    logging:
+      driver: json-file
+      options:
+        max-file: "2"
+        max-size: 5m
+    ports:
+      - mode: ingress
+        target: 9200
+        published: *web_port
+        protocol: tcp
+      - mode: ingress
+        target: 9300
+        published: *wopi_port
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: /DATA/AppData/opencloud/config
+        target: /etc/opencloud
+      - type: bind
+        source: /DATA/AppData/opencloud/data
+        target: /var/lib/opencloud
+    networks:
+      - opencloud_network
+      - aloneoffice_network
+
+networks:
+  opencloud_network:
+    name: opencloud_network
+    driver: bridge
+  aloneoffice_network:
+    name: aloneoffice_network
+    external: true
+
+x-casaos:
+  author: self
+  category: self
+  icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/opencloud.png
+  index: /
+  is_uncontrolled: true
+  main: opencloud
+  port_map: *web_port
+  scheme: https
+  store_app_id: opencloud
+  title:
+    custom: opencloud
+```
 
 ---
 
@@ -62,11 +199,13 @@ In your OpenCloud ReCasaOS Compose (`opencloud` service):
 ```yaml
 services:
   aloneoffice:
-    image: aloneoffice:latest
+    image: thuiorchid/aloneoffice:latest
     container_name: aloneoffice
     restart: unless-stopped
     ports:
       - "9280:80"
+    volumes:
+      - /DATA/AppData/aloneoffice/fonts:/custom-fonts
     environment:
       PRODUCT_PROFILE: office-suite
       WOPI_ENABLED: "false"
@@ -98,7 +237,7 @@ Use [`scripts/install-aloneoffice.sh`](../scripts/install-aloneoffice.sh) to bui
 
 ### 2. Clone & Run the Installer
 ```bash
-git clone --recursive <your-aloneoffice-repo-url> AloneOffice
+git clone --recursive https://github.com/thuiorchid/AloneOffice
 cd AloneOffice
 
 # Configure for your domain or server IPv4:

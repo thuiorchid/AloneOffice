@@ -23,16 +23,21 @@
 .gitmodules
 .env
 README.md
+README.pt-BR.md
+docs
 BINARY_FILES_AUDIT.md
 COMMIT_SUMMARY.md
 previous_work
 
-# Core build artifacts (the container builds from source)
-core/job-logs.txt
+# Submodules already pre-built inside ghcr.io/euro-office/documentserver:latest-dev
+core
+core-fonts
+dictionaries
+document-server-integration
+document-server-package
+e2e
 
 # Build outputs that shouldn't leak into context
 build/deploy
 build/packages
-
-# Prebuilt core, its own bake context
 build/core-prebuilt
