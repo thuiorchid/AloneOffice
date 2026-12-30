@@ -45,14 +45,6 @@ AloneOffice integrates with an existing file server. It does not replace your fi
 
 When you open a document, the file server launches AloneOffice in your browser and grants it access to the file. The file is locked server-side while it is being edited, preventing conflicting modifications. The editor itself runs in the browser, and changes are saved back to the original file server. This avoids requiring the server to render and transmit every editing action.
 
-```mermaid
-flowchart LR
-    User["User"] -->|"Opens a document"| FileServer["File server<br/>Authentication, permissions and storage"]
-    FileServer -->|"Launches editor and manages file lock"| Browser["Browser<br/>AloneOffice editor"]
-    Browser <-->|"WOPI / integration API"| DocService["AloneOffice<br/>Node.js DocService"]
-    DocService -->|"On-demand conversion"| X2T["Document engine<br/>(x2t)"]
-```
-
 This division of responsibilities keeps the system straightforward:
 
 - **File server:** Owns the files, authentication, permissions and storage.
@@ -72,23 +64,6 @@ The upstream Euro-Office architecture relies on external services such as Postgr
 Document conversion is handled by the existing document engine and invoked when needed.
 
 This removes the need to operate several separate services just to provide an individual editing session.
-
-## Performance results
-
-Initial measurements comparing the current AloneOffice implementation with the Euro-Office upstream baseline:
-
-| Metric              | Euro-Office baseline |       AloneOffice |
-| ------------------- | -------------------: | ----------------: |
-| Idle RAM usage      |              \~1 GiB | **\~140–165 MiB** |
-| Runtime process IDs |                \~204 |          **\~25** |
-| Docker image size   |         9.28–12.7 GB |       **3.77 GB** |
-| External PostgreSQL |             Required |  **Not required** |
-| External RabbitMQ   |             Required |  **Not required** |
-| External Redis      |             Required |  **Not required** |
-
-In this test environment, AloneOffice uses approximately **84–86% less RAM while idle** than the measured upstream baseline.
-
-These are measurements from the current build and test environment, not universal hardware requirements or performance guarantees. Actual resource consumption depends on the documents being processed, workload and deployment configuration.
 
 ## Getting started
 
@@ -113,6 +88,25 @@ curl -sf http://localhost:8080/healthcheck
 ```
 
 For complete installation and integration instructions, see the [Setup Tutorials](docs/TUTORIALS.md).
+
+
+## Performance results
+
+Initial measurements comparing the current AloneOffice implementation with the Euro-Office upstream baseline:
+
+| Metric              | Euro-Office baseline |       AloneOffice |
+| ------------------- | -------------------: | ----------------: |
+| Idle RAM usage      |              \~1 GiB | **\~140–165 MiB** |
+| Runtime process IDs |                \~204 |          **\~25** |
+| Docker image size   |         9.28–12.7 GB |       **3.77 GB** |
+| External PostgreSQL |             Required |  **Not required** |
+| External RabbitMQ   |             Required |  **Not required** |
+| External Redis      |             Required |  **Not required** |
+
+In this test environment, AloneOffice uses approximately **84–86% less RAM while idle** than the measured upstream baseline.
+
+These are measurements from the current build and test environment, not universal hardware requirements or performance guarantees. Actual resource consumption depends on the documents being processed, workload and deployment configuration.
+
 
 ## Documentation
 
