@@ -1,0 +1,67 @@
+# SPDX-FileCopyrightText: Euro-Office contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+
+name: aloneoffice
+
+# ====== EDIT HERE ======
+x-settings:
+  opencloud_url: &opencloud_url https://opencloud.YOUR_BOX.box.recasaos.org
+  aloneoffice_port: &aloneoffice_port "9281"
+# =======================
+
+services:
+  aloneoffice:
+    cpu_shares: 90
+    container_name: aloneoffice
+    image: thuiorchid/aloneoffice:latest
+    pull_policy: if_not_present
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 3293M
+    environment:
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+      PRODUCT_PROFILE: office-suite
+      WOPI_ENABLED: "true"
+      WOPI_FRAME_ANCESTORS: *opencloud_url
+    volumes:
+      - type: bind
+        source: /DATA/AppData/aloneoffice/fonts
+        target: /custom-fonts
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 90s
+      retries: 6
+    logging:
+      driver: json-file
+      options:
+        max-file: "2"
+        max-size: 5m
+    ports:
+      - mode: ingress
+        target: 80
+        published: *aloneoffice_port
+        protocol: tcp
+    networks:
+      - aloneoffice_network
+
+networks:
+  aloneoffice_network:
+    name: aloneoffice_network
+    driver: bridge
+
+x-casaos:
+  author: self
+  category: self
+  icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/onlyoffice.png
+  index: /
+  is_uncontrolled: true
+  main: aloneoffice
+  port_map: *aloneoffice_port
+  scheme: http
+  store_app_id: aloneoffice
+  title:
+    custom: AloneOffice

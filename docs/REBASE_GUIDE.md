@@ -15,7 +15,7 @@ AloneOffice preserves the upstream superproject + submodule layout so `git rebas
 
 | Repo / Submodule | Upstream Remote | AloneOffice Base Commit | Purpose of AloneOffice Patch |
 |---|---|---|---|
-| **Superproject** (`AloneOffice`) | `https://github.com/Euro-Office/DocumentServer.git` | `e0908bf3` | Multi-stage `Dockerfile`, `docker-compose.yml`, `develop/entrypoint-aloneoffice.sh` (`/custom-fonts` SHA-256 auto-indexing), `develop/opencloud-init.sh` (`/opencloud-init.sh` nginx bootstrap), `scripts/fetch-curated-fonts.mjs` (100 curated Google Fonts), `scripts/install-aloneoffice.sh`, `scripts/mock_wopi_host.py`, docs |
+| **Superproject** (`AloneOffice`) | `https://github.com/Euro-Office/DocumentServer.git` | `e0908bf3` | Multi-stage `Dockerfile`, `compose-files/` (`generic.yml`, `opencloud/`, `nextcloud.yml`), `develop/entrypoint-aloneoffice.sh` (`/custom-fonts` SHA-256 auto-indexing), `develop/opencloud-init.sh` (`/opencloud-init.sh` nginx bootstrap), `scripts/fetch-curated-fonts.mjs` (100 curated Google Fonts), `scripts/install-aloneoffice.sh`, `scripts/mock_wopi_host.py`, docs |
 | `server` | `https://github.com/Euro-Office/server.git` | `519592a1` | Single-process memory adapters (`DB_TYPE=memory`, `QUEUE_TYPE=memory`), in-process `FileConverter`, WOPI security/CSP hardening, profile filtering |
 | `web-apps` | `https://github.com/Euro-Office/web-apps.git` | `4739694155` | `PRODUCT_PROFILE` build pipeline (`word-only`, `office-suite`, `full`), single-user WOPI UI (`forcesave`, `postMessageOrigin`, disabled collaboration tools) |
 | All other submodules (`sdkjs`, `core`, `document-formats`, etc.) | Euro-Office upstream | Unmodified upstream pins | Keep pinned to the target upstream release |

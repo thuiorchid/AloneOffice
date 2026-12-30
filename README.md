@@ -67,25 +67,11 @@ This removes the need to operate several separate services just to provide an in
 
 ## Getting started
 
-The easiest way to deploy AloneOffice is with Docker Compose.
+Ready-to-use Docker Compose configurations are available in [`compose-files/`](compose-files/):
 
-```bash
-cp docker-compose.yml compose.yml
-```
-
-Configure the required environment variables, especially the allowed embedding origins (`WOPI_FRAME_ANCESTORS`) and authentication settings where applicable.
-
-Build and start the service:
-
-```bash
-docker compose up -d --build
-```
-
-Check its health:
-
-```bash
-curl -sf http://localhost:8080/healthcheck
-```
+- **General ([`compose-files/generic.yml`](compose-files/generic.yml)):** Standalone single-container AloneOffice setup for any Docker host, with configurable WOPI/JWT settings and `/custom-fonts` mounting. See [General Installation](docs/TUTORIALS.md#tutorial-1-general-installation-docker-compose).
+- **OpenCloud ([`compose-files/opencloud/`](compose-files/opencloud/)):** Two-app ReCasaOS / Docker Compose setup (`aloneoffice.yml` + `opencloud.yml`) with automatic WOPI discovery, CSP, `+ New` file creation templates, and shared bridge networking. See [ReCasaOS + OpenCloud](docs/TUTORIALS.md#tutorial-2-recasaos--opencloud-wopi).
+- **Nextcloud ([`compose-files/nextcloud.yml`](compose-files/nextcloud.yml)):** All-in-one ReCasaOS / Docker Compose stack bundling Nextcloud, PostgreSQL, Redis, an Apache `/eurooffice/` reverse proxy, and AloneOffice configured with shared JWT authentication. See [ReCasaOS + Nextcloud](docs/TUTORIALS.md#tutorial-3-recasaos--nextcloud-eurooffice-nextcloud).
 
 For complete installation and integration instructions, see the [Setup Tutorials](docs/TUTORIALS.md).
 

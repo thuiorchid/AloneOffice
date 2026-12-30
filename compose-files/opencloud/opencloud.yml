@@ -1,0 +1,88 @@
+# SPDX-FileCopyrightText: Euro-Office contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+
+name: opencloud
+
+# ====== EDIT HERE ======
+x-settings:
+  opencloud_url: &opencloud_url https://opencloud.YOUR_BOX.box.recasaos.org
+  aloneoffice_url: &aloneoffice_url https://aloneoffice.YOUR_BOX.box.recasaos.org
+  proxy_tls: &proxy_tls "true" # use "false" for plain HTTP LAN access
+  web_port: &web_port "9200"
+  wopi_port: &wopi_port "9300"
+  admin_password: &admin_password CHANGE_ME_ADMIN_PASSWORD
+# =======================
+
+services:
+  opencloud:
+    cpu_shares: 90
+    container_name: opencloud
+    image: opencloudeu/opencloud-rolling:latest
+    user: "0:0"
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 3293M
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - until wget -qO /tmp/init.sh http://aloneoffice/opencloud-init.sh; do sleep 1; done && exec sh /tmp/init.sh
+    environment:
+      COLLABORATION_APP_ADDR: *aloneoffice_url
+      COLLABORATION_APP_NAME: AloneOffice
+      COLLABORATION_APP_PRODUCT: OnlyOffice
+      COLLABORATION_HTTP_ADDR: 0.0.0.0:9300
+      COLLABORATION_WOPI_SRC: http://opencloud:9300
+      IDM_ADMIN_PASSWORD: *admin_password
+      OC_ADD_RUN_SERVICES: collaboration
+      OC_INSECURE: "true"
+      OC_URL: *opencloud_url
+      PROXY_CSP_CONFIG_FILE_LOCATION: /etc/opencloud/csp.yaml
+      PROXY_HTTP_ADDR: 0.0.0.0:9200
+      PROXY_TLS: *proxy_tls
+      STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY: auto
+    logging:
+      driver: json-file
+      options:
+        max-file: "2"
+        max-size: 5m
+    ports:
+      - mode: ingress
+        target: 9200
+        published: *web_port
+        protocol: tcp
+      - mode: ingress
+        target: 9300
+        published: *wopi_port
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: /DATA/AppData/opencloud/config
+        target: /etc/opencloud
+      - type: bind
+        source: /DATA/AppData/opencloud/data
+        target: /var/lib/opencloud
+    networks:
+      - opencloud_network
+      - aloneoffice_network
+
+networks:
+  opencloud_network:
+    name: opencloud_network
+    driver: bridge
+  aloneoffice_network:
+    name: aloneoffice_network
+    external: true
+
+x-casaos:
+  author: self
+  category: self
+  icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/opencloud.png
+  index: /
+  is_uncontrolled: true
+  main: opencloud
+  port_map: *web_port
+  scheme: https # change to http if proxy_tls is "false"
+  store_app_id: opencloud
+  title:
+    custom: opencloud

@@ -3,7 +3,7 @@
 **AloneOffice** is a single-user, single-process fork of Euro-Office DocumentServer (`9.4.0`). Before modifying code or rebasing onto a new upstream Euro-Office / ONLYOFFICE release, read [`docs/REBASE_GUIDE.md`](docs/REBASE_GUIDE.md) in full.
 
 ### Modified Components & Non-Negotiable Invariants
-- **Superproject (`AloneOffice`)**: `Dockerfile` (multi-stage Ubuntu 24.04 runtime), `docker-compose.yml`, `develop/entrypoint-aloneoffice.sh`, `scripts/install-aloneoffice.sh`, `scripts/mock_wopi_host.py`, `docs/REBASE_GUIDE.md`, `docs/TUTORIALS.md`, `README.md`.
+- **Superproject (`AloneOffice`)**: `Dockerfile` (multi-stage Ubuntu 24.04 runtime), `compose-files/`, `develop/entrypoint-aloneoffice.sh`, `develop/opencloud-init.sh`, `scripts/fetch-curated-fonts.mjs`, `scripts/install-aloneoffice.sh`, `scripts/mock_wopi_host.py`, `docs/REBASE_GUIDE.md`, `docs/TUTORIALS.md`, `README.md`.
 - **`server` submodule** (base `519592a1`):
   - `DocService/sources/databaseConnectors/memoryConnector.js` + `baseConnector.js`: `DB_TYPE=memory` adapter. Must preserve `withTaskResultLock` boolean return, `insertChanges` (`ch.change ?? ch.change_data`, `ch.time ?? ch.change_date`, `user.username ?? user.name`, `changeIndex`), and `deleteChangesIf` `EXISTS (...) AND` prefix stripping.
   - `DocService/sources/pubsubMemory.js` + `Common/sources/taskqueueMemory.js` + `server.js`: `QUEUE_TYPE=memory` + `IN_PROCESS_CONVERTER` (`FileConverter/sources/converter.run()`). Must preserve `setVisibilityTimeout`, nack redelivery, and 3rd-arg `isDeliveryLive` predicate in `addResponse`.

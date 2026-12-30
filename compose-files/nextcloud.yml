@@ -1,0 +1,373 @@
+name: nextcloud
+
+# ====== EDIT HERE ======
+x-settings:
+  public_url: &public_url https://nextcloud.YOUR_BOX.box.recasaos.org
+  server_ip: &server_ip YOUR_SERVER_IPV4
+  web_port: &web_port "7580"
+  admin_user: &admin_user ADMIN_USERNAME
+  admin_password: &admin_password ADMIN_PASSWORD
+  db_password: &db_password DB_PASSWORD
+  jwt_secret: &jwt_secret GENERATE_JWT_SECRET_MIN_32_CHARS
+# =======================
+
+services:
+  cron:
+    cpu_shares: 90
+    command: []
+    container_name: nextcloud-cron
+    depends_on:
+      nextcloud:
+        condition: service_started
+        required: true
+    deploy:
+      resources:
+        limits:
+          memory: 3293M
+    entrypoint:
+      - /cron.sh
+    image: nextcloud:35-apache
+    logging:
+      driver: json-file
+      options:
+        max-file: "2"
+        max-size: 2m
+    restart: unless-stopped
+    volumes:
+      - type: bind
+        source: /DATA/AppData/nextcloud/html
+        target: /var/www/html
+      - type: bind
+        source: /DATA/AppData/nextcloud/data
+        target: /data
+    ports: []
+    devices: []
+    cap_add: []
+    environment: []
+    labels:
+      - icon=https://github.com/walkxcode/dashboard-icons/blob/main/png/nextcloud.png?raw=true
+    networks:
+      - nextcloud_network
+    privileged: false
+
+  db:
+    cpu_shares: 90
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - effective_cache_size=1GB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=40
+      - -c
+      - wal_buffers=8MB
+      - -c
+      - min_wal_size=256MB
+      - -c
+      - max_wal_size=1GB
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - synchronous_commit=off
+      - -c
+      - wal_compression=on
+      - -c
+      - random_page_cost=4
+      - -c
+      - effective_io_concurrency=2
+      - -c
+      - jit=off
+      - -c
+      - max_parallel_workers_per_gather=0
+    container_name: nextcloud-db
+    deploy:
+      resources:
+        limits:
+          memory: 3293M
+    environment:
+      POSTGRES_DB: nextcloud
+      POSTGRES_PASSWORD: *db_password
+      POSTGRES_USER: nextcloud
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U nextcloud -d nextcloud
+      timeout: 5s
+      interval: 10s
+      retries: 10
+    image: postgres:18-alpine
+    logging:
+      driver: json-file
+      options:
+        max-file: "2"
+        max-size: 5m
+    restart: unless-stopped
+    shm_size: "268435456"
+    volumes:
+      - type: bind
+        source: /DATA/AppData/nextcloud/db
+        target: /var/lib/postgresql
+    ports: []
+    devices: []
+    cap_add: []
+    labels:
+      - icon=https://github.com/walkxcode/dashboard-icons/blob/main/png/nextcloud.png?raw=true
+    networks:
+      - nextcloud_network
+    privileged: false
+
+  nextcloud:
+    cpu_shares: 90
+    command:
+      - |
+        set -e
+        chown www-data:www-data /data
+
+        cat > /usr/local/etc/php/conf.d/zz-tuning.ini <<'EOF_PHP'
+        max_execution_time=3600
+        max_input_time=3600
+        output_buffering=0
+        ; fewer stat()/realpath calls on disk (important on an HDD)
+        realpath_cache_size=4096K
+        realpath_cache_ttl=600
+        opcache.memory_consumption=128
+        opcache.max_accelerated_files=20000
+        opcache.revalidate_freq=60
+        opcache.save_comments=1
+        apc.enable_cli=1
+        apc.shm_size=64M
+        EOF_PHP
+
+        # Apache: few idle processes, sendfile for static files, compression, no access log
+        cat > /etc/apache2/conf-enabled/zz-tuning.conf <<'EOF_APACHE'
+        <IfModule mpm_prefork_module>
+            StartServers 1
+            MinSpareServers 1
+            MaxSpareServers 3
+            MaxRequestWorkers 25
+            MaxConnectionsPerChild 500
+        </IfModule>
+        KeepAlive On
+        KeepAliveTimeout 5
+        EnableSendfile On
+        ServerName localhost
+        EOF_APACHE
+
+        # AloneOffice on the same HTTPS address: /eurooffice/ -> nextcloud-office container
+        cat > /etc/apache2/conf-enabled/zz-eurooffice.conf <<'EOF_PROXY'
+        <Location /eurooffice/>
+            Require all granted
+            ProxyPass http://nextcloud-office/ upgrade=websocket
+            ProxyPassReverse http://nextcloud-office/
+            ProxyAddHeaders Off
+            RequestHeader set X-Forwarded-Proto https
+            RequestHeader set X-Forwarded-Host __PUBLIC_HOST__/eurooffice
+        </Location>
+        EOF_PROXY
+        printenv PUBLIC_URL | sed 's|^https://||; s|:443||; s|/.*||' | xargs -I{} sed -i 's|__PUBLIC_HOST__|{}|' /etc/apache2/conf-enabled/zz-eurooffice.conf
+
+        a2enmod headers proxy proxy_http >/dev/null
+        a2enmod deflate >/dev/null 2>&1 || true
+        a2disconf other-vhosts-access-log >/dev/null 2>&1 || true
+        sed -i --follow-symlinks 's|^\(\s*CustomLog\)|#\1|' /etc/apache2/sites-available/000-default.conf || true
+
+        mkdir -p /docker-entrypoint-hooks.d/post-installation /docker-entrypoint-hooks.d/before-starting
+
+        # runs ONCE, on first install
+        cat > /docker-entrypoint-hooks.d/post-installation/10-setup.sh <<'EOF_HOOK'
+        #!/bin/sh
+        # apps unnecessary for a single user (re-enable from the UI if you want)
+        printf '%s\n' firstrunwizard recommendations dashboard weather_status user_status survey_client support nextcloud_announcements federation lookup_server_connector contactsinteraction circles | xargs -I{} php /var/www/html/occ app:disable {} >/dev/null 2>&1 || true
+        php /var/www/html/occ config:system:set defaultapp --value=files
+        php /var/www/html/occ config:system:set default_phone_region --value=BR
+        php /var/www/html/occ config:system:set default_language --value=pt_BR
+        php /var/www/html/occ config:system:set default_locale --value=pt_BR
+        php /var/www/html/occ config:system:set maintenance_window_start --type=integer --value=6
+        php /var/www/html/occ config:system:set loglevel --type=integer --value=2
+        php /var/www/html/occ config:system:set updatechecker --type=boolean --value=false
+        php /var/www/html/occ config:system:set skeletondirectory --value=""
+        php /var/www/html/occ config:system:set preview_max_x --type=integer --value=1024
+        php /var/www/html/occ config:system:set preview_max_y --type=integer --value=1024
+        php /var/www/html/occ background:cron
+        php /var/www/html/occ db:add-missing-indices
+        php /var/www/html/occ maintenance:repair --include-expensive
+        exit 0
+        EOF_HOOK
+
+        # runs on EVERY start, so changed variables are applied to an existing install
+        cat > /docker-entrypoint-hooks.d/before-starting/10-settings.sh <<'EOF_HOOK'
+        #!/bin/sh
+        # after a restart the database may still be booting: wait for it (up to 2 minutes)
+        timeout 120 sh -c 'until php -r "exit(@fsockopen(\"db\",5432)?0:1);" >/dev/null 2>&1; do sleep 2; done' || true
+
+        # address settings, derived from PUBLIC_URL and SERVER_IP
+        printenv PUBLIC_URL | sed 's|^https://||; s|:443||' | xargs -I{} php /var/www/html/occ config:system:set overwritehost --value={}
+        printenv PUBLIC_URL | sed 's|:443||' | xargs -I{} php /var/www/html/occ config:system:set overwrite.cli.url --value={}
+        printenv PUBLIC_URL | sed 's|^https://||; s|:443||' | xargs -I{} php /var/www/html/occ config:system:set trusted_domains 1 --value={}
+        php /var/www/html/occ config:system:set trusted_domains 2 --value=nextcloud
+        printenv SERVER_IP | xargs -I{} php /var/www/html/occ config:system:set trusted_domains 3 --value={}
+        php /var/www/html/occ config:app:set --value yes --type boolean bruteforcesettings apply_allowlist_to_ratelimit
+
+        # AloneOffice via Euro-Office connector: browser uses /eurooffice/, containers talk directly
+        php /var/www/html/occ config:system:set allow_local_remote_servers --type=boolean --value=true
+        php /var/www/html/occ app:install eurooffice >/dev/null 2>&1 || php /var/www/html/occ app:enable eurooffice || true
+        php /var/www/html/occ config:app:set eurooffice DocumentServerUrl --value=/eurooffice/
+        php /var/www/html/occ config:app:set eurooffice DocumentServerInternalUrl --value=http://nextcloud-office/
+        php /var/www/html/occ config:app:set eurooffice StorageUrl --value=http://nextcloud/
+        printenv EUROOFFICE_JWT_SECRET | xargs -I{} php /var/www/html/occ config:app:set eurooffice jwt_secret --value={}
+        php /var/www/html/occ config:app:set eurooffice jwt_header --value=Authorization
+        exit 0
+        EOF_HOOK
+
+        chmod +x /docker-entrypoint-hooks.d/post-installation/10-setup.sh /docker-entrypoint-hooks.d/before-starting/10-settings.sh
+        exec /entrypoint.sh apache2-foreground
+    container_name: nextcloud
+    depends_on:
+      db:
+        condition: service_healthy
+        required: true
+      redis:
+        condition: service_started
+        required: true
+    deploy:
+      resources:
+        limits:
+          memory: 3293M
+    devices:
+      - /dev/dri:/dev/dri
+    entrypoint:
+      - /bin/sh
+      - -c
+    environment:
+      EUROOFFICE_JWT_SECRET: *jwt_secret
+      NEXTCLOUD_ADMIN_PASSWORD: *admin_password
+      NEXTCLOUD_ADMIN_USER: *admin_user
+      NEXTCLOUD_DATA_DIR: /data
+      OVERWRITEPROTOCOL: https
+      PHP_MEMORY_LIMIT: 512M
+      PHP_UPLOAD_LIMIT: 1024G
+      POSTGRES_DB: nextcloud
+      POSTGRES_HOST: db
+      POSTGRES_PASSWORD: *db_password
+      POSTGRES_USER: nextcloud
+      PUBLIC_URL: *public_url
+      REDIS_HOST: redis
+      SERVER_IP: *server_ip
+      TRUSTED_PROXIES: 172.16.0.0/12 192.168.0.0/16 10.0.0.0/8
+    hostname: nextcloud
+    image: nextcloud:35-apache
+    logging:
+      driver: json-file
+      options:
+        max-file: "2"
+        max-size: 5m
+    ports:
+      - mode: ingress
+        target: 80
+        published: *web_port
+        protocol: tcp
+    restart: unless-stopped
+    volumes:
+      - type: bind
+        source: /DATA/AppData/nextcloud/html
+        target: /var/www/html
+      - type: bind
+        source: /DATA/AppData/nextcloud/data
+        target: /data
+    cap_add: []
+    networks:
+      - nextcloud_network
+    privileged: false
+
+  nextcloud-office:
+    cpu_shares: 90
+    container_name: nextcloud-office
+    hostname: nextcloud-office
+    image: thuiorchid/aloneoffice:latest
+    pull_policy: if_not_present
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 3293M
+    environment:
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+      JWT_ENABLED: "true"
+      JWT_SECRET: *jwt_secret
+      PRODUCT_PROFILE: office-suite
+      WOPI_ENABLED: "false"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 90s
+      retries: 6
+    logging:
+      driver: json-file
+      options:
+        max-file: "2"
+        max-size: 5m
+    ports: []
+    volumes:
+      - type: bind
+        source: /DATA/AppData/nextcloud-office/fonts
+        target: /custom-fonts
+    devices: []
+    cap_add: []
+    networks:
+      - nextcloud_network
+    privileged: false
+
+  redis:
+    cpu_shares: 90
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - no
+    container_name: nextcloud-redis
+    deploy:
+      resources:
+        limits:
+          memory: 3293M
+    image: redis:alpine
+    logging:
+      driver: json-file
+      options:
+        max-file: "2"
+        max-size: 2m
+    restart: unless-stopped
+    ports: []
+    volumes: []
+    devices: []
+    cap_add: []
+    environment: []
+    networks:
+      - nextcloud_network
+    privileged: false
+
+networks:
+  nextcloud_network:
+    name: nextcloud_network
+    driver: bridge
+
+x-casaos:
+  author: self
+  category: self
+  hostname: ""
+  icon: https://github.com/walkxcode/dashboard-icons/blob/main/png/nextcloud.png?raw=true
+  index: /
+  is_uncontrolled: true
+  port_map: *web_port
+  scheme: http
+  store_app_id: nextcloud-aloneoffice
+  title:
+    custom: nextcloud

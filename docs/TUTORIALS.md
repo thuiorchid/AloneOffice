@@ -13,220 +13,81 @@ All URLs, relay domains, and IPv4 addresses are configured via environment varia
 
 ---
 
-## Custom Fonts (`/custom-fonts`)
+## Tutorial 1: General Installation (Docker Compose)
 
-AloneOffice ships with **158 curated Latin-ready font families** pre-indexed out of the box (MS Core Fonts, 100 Google Fonts families in static Regular/Bold/Italic/BoldItalic `.ttf`, and open metric-compatible Office equivalents such as `Carlito` ≈ Calibri, `Caladea` ≈ Cambria, `URW Gothic` / `TeX Gyre Adventor` ≈ Century Gothic, `Nimbus Sans` / `TeX Gyre Heros` ≈ Helvetica, `Nimbus Mono PS` / `TeX Gyre Cursor` / `Courier Prime` ≈ Courier).
+The easiest way to deploy AloneOffice standalone on any Docker host is with the generic Compose file in [`compose-files/generic.yml`](../compose-files/generic.yml).
 
-To add your own `.ttf`, `.otf`, or `.ttc` fonts (such as proprietary `Calibri`, `Century Gothic`, `Helvetica`, or `Goldplay`):
-1. Bind-mount a host directory to `/custom-fonts` (e.g. `/DATA/AppData/aloneoffice/fonts:/custom-fonts`).
-2. On first boot, AloneOffice seeds that folder with its default curated font packs while preserving your host user permissions.
-3. Drop new `.ttf` / `.otf` / `.ttc` files into that folder and restart `aloneoffice`. The entrypoint compares a SHA-256 fingerprint of `/custom-fonts`:
-   - **No changes:** `0s` overhead on boot.
-   - **Changes detected:** automatically runs upstream `documentserver-generate-allfonts.sh` to update `AllFonts.js` and `font_selection.bin` without modifying any engine or UI source code.
+```bash
+cp compose-files/generic.yml compose.yml
+```
+
+Configure the required environment variables in `compose.yml`:
+- `WOPI_FRAME_ANCESTORS`: space-separated origins allowed to embed the editor iframe (domain relay URLs and/or IPv4 URLs, e.g. `https://cloud.example.com http://192.168.1.50:9200`).
+- `ALLOW_PRIVATE_IP_ADDRESS`: keep `true` for LAN/home-server IPv4 access, or set `false` for strict public-only SSRF filtering.
+- `JWT_ENABLED` / `JWT_SECRET`: leave `JWT_SECRET` empty to auto-generate a random secret on first boot, or set a shared secret for DocumentServer API / Nextcloud integrations.
+
+Build and start the service (or pull the prebuilt `thuiorchid/aloneoffice:latest` image):
+
+```bash
+docker compose up -d --build
+```
+
+Check its health:
+
+```bash
+curl -sf http://localhost:8080/healthcheck
+```
 
 ---
 
-## Tutorial 1: ReCasaOS + OpenCloud (WOPI)
+## Tutorial 2: ReCasaOS + OpenCloud (WOPI)
+
+Ready-to-use Compose templates live in [`compose-files/opencloud/`](../compose-files/opencloud/):
+- [`compose-files/opencloud/aloneoffice.yml`](../compose-files/opencloud/aloneoffice.yml)
+- [`compose-files/opencloud/opencloud.yml`](../compose-files/opencloud/opencloud.yml)
 
 Because ReCasaOS assigns one HTTPS relay subdomain per installed app, deploy **AloneOffice** first and **OpenCloud** second sharing `aloneoffice_network`. AloneOffice serves `http://aloneoffice/opencloud-init.sh` internally so OpenCloud configures its CSP, `app-registry.yaml` (enabling **+ New** document creation), and first-boot `opencloud init` in a single line.
 
-### 1. Deploy `aloneoffice.yaml` in ReCasaOS (and enable Web Sharing)
+### 1. Deploy `compose-files/opencloud/aloneoffice.yml` in ReCasaOS (and enable Web Sharing)
 
-```yaml
-name: aloneoffice
+Edit the `# ====== EDIT HERE ======` block at the top of [`aloneoffice.yml`](../compose-files/opencloud/aloneoffice.yml) with your OpenCloud URL, import it as a Custom App in ReCasaOS, wait for `Em execução`, and enable **Web Share / Compartilhar na Internet** (`https://aloneoffice.YOUR_BOX.box.recasaos.org`).
 
-# ====== EDIT HERE ======
-x-settings:
-  opencloud_url: &opencloud_url https://opencloud.YOUR_BOX.box.recasaos.org
-  aloneoffice_port: &aloneoffice_port "9281"
-# =======================
+### 2. Deploy `compose-files/opencloud/opencloud.yml` in ReCasaOS (and enable Web Sharing)
 
-services:
-  aloneoffice:
-    cpu_shares: 90
-    container_name: aloneoffice
-    image: thuiorchid/aloneoffice:latest
-    pull_policy: if_not_present
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          memory: 3293M
-    environment:
-      ALLOW_PRIVATE_IP_ADDRESS: "true"
-      PRODUCT_PROFILE: office-suite
-      WOPI_ENABLED: "true"
-      WOPI_FRAME_ANCESTORS: *opencloud_url
-    volumes:
-      - type: bind
-        source: /DATA/AppData/aloneoffice/fonts
-        target: /custom-fonts
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost/healthcheck"]
-      interval: 10s
-      timeout: 5s
-      start_period: 90s
-      retries: 6
-    logging:
-      driver: json-file
-      options:
-        max-file: "2"
-        max-size: 5m
-    ports:
-      - mode: ingress
-        target: 80
-        published: *aloneoffice_port
-        protocol: tcp
-    networks:
-      - aloneoffice_network
+Edit the `# ====== EDIT HERE ======` block at the top of [`opencloud.yml`](../compose-files/opencloud/opencloud.yml) (`opencloud_url`, `aloneoffice_url`, `proxy_tls`, `admin_password`), import it in ReCasaOS, wait for startup, and enable **Web Share / Compartilhar na Internet** (`https://opencloud.YOUR_BOX.box.recasaos.org`).
 
-networks:
-  aloneoffice_network:
-    name: aloneoffice_network
-    driver: bridge
-
-x-casaos:
-  author: self
-  category: self
-  icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/onlyoffice.png
-  index: /
-  is_uncontrolled: true
-  main: aloneoffice
-  port_map: *aloneoffice_port
-  scheme: http
-  store_app_id: aloneoffice
-  title:
-    custom: AloneOffice
-```
-
-### 2. Deploy `opencloud.yaml` in ReCasaOS (and enable Web Sharing)
-
-```yaml
-name: opencloud
-
-# ====== EDIT HERE ======
-x-settings:
-  opencloud_url: &opencloud_url https://opencloud.YOUR_BOX.box.recasaos.org
-  aloneoffice_url: &aloneoffice_url https://aloneoffice.YOUR_BOX.box.recasaos.org
-  proxy_tls: &proxy_tls "true" # use "false" for plain HTTP LAN access
-  web_port: &web_port "9200"
-  wopi_port: &wopi_port "9300"
-  admin_password: &admin_password CHANGE_ME_ADMIN_PASSWORD
-# =======================
-
-services:
-  opencloud:
-    cpu_shares: 90
-    container_name: opencloud
-    image: opencloudeu/opencloud-rolling:latest
-    user: "0:0"
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          memory: 3293M
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - until wget -qO /tmp/init.sh http://aloneoffice/opencloud-init.sh; do sleep 1; done && exec sh /tmp/init.sh
-    environment:
-      COLLABORATION_APP_ADDR: *aloneoffice_url
-      COLLABORATION_APP_NAME: AloneOffice
-      COLLABORATION_APP_PRODUCT: OnlyOffice
-      COLLABORATION_HTTP_ADDR: 0.0.0.0:9300
-      COLLABORATION_WOPI_SRC: http://opencloud:9300
-      IDM_ADMIN_PASSWORD: *admin_password
-      OC_ADD_RUN_SERVICES: collaboration
-      OC_INSECURE: "true"
-      OC_URL: *opencloud_url
-      PROXY_CSP_CONFIG_FILE_LOCATION: /etc/opencloud/csp.yaml
-      PROXY_HTTP_ADDR: 0.0.0.0:9200
-      PROXY_TLS: *proxy_tls
-      STORAGE_USERS_REVISIONS_CLEANUP_STRATEGY: auto
-    logging:
-      driver: json-file
-      options:
-        max-file: "2"
-        max-size: 5m
-    ports:
-      - mode: ingress
-        target: 9200
-        published: *web_port
-        protocol: tcp
-      - mode: ingress
-        target: 9300
-        published: *wopi_port
-        protocol: tcp
-    volumes:
-      - type: bind
-        source: /DATA/AppData/opencloud/config
-        target: /etc/opencloud
-      - type: bind
-        source: /DATA/AppData/opencloud/data
-        target: /var/lib/opencloud
-    networks:
-      - opencloud_network
-      - aloneoffice_network
-
-networks:
-  opencloud_network:
-    name: opencloud_network
-    driver: bridge
-  aloneoffice_network:
-    name: aloneoffice_network
-    external: true
-
-x-casaos:
-  author: self
-  category: self
-  icon: https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/png/opencloud.png
-  index: /
-  is_uncontrolled: true
-  main: opencloud
-  port_map: *web_port
-  scheme: https
-  store_app_id: opencloud
-  title:
-    custom: opencloud
-```
+> **Note:** For LAN-only access without ReCasaOS Relay, set `opencloud_url` to `http://YOUR_SERVER_IPV4:9200`, `aloneoffice_url` to `http://YOUR_SERVER_IPV4:9281`, `proxy_tls: "false"`, and change `x-casaos.scheme` to `http`.
 
 ---
 
-## Tutorial 2: ReCasaOS + Nextcloud (`eurooffice-nextcloud`)
+## Tutorial 3: ReCasaOS + Nextcloud (`eurooffice-nextcloud`)
 
 > **Note:** AloneOffice uses `DB_TYPE=memory` and `QUEUE_TYPE=memory` (single-user homeserver mode). All DocumentServer API endpoints (`/healthcheck`, `/coauthoring/CommandService.ashx`, `/ConvertService.ashx`, `/web-apps/apps/api/documents/api.js`, and `callbackUrl` save/forcesave) work with `eurooffice-nextcloud`. Because active edit deltas live in RAM until saved, enable Nextcloud's **Force Save** or close documents normally before restarting the container.
 
-### 1. Deploy AloneOffice with a shared `JWT_SECRET`
-```yaml
-services:
-  aloneoffice:
-    image: thuiorchid/aloneoffice:latest
-    container_name: aloneoffice
-    restart: unless-stopped
-    ports:
-      - "9280:80"
-    volumes:
-      - /DATA/AppData/aloneoffice/fonts:/custom-fonts
-    environment:
-      PRODUCT_PROFILE: office-suite
-      WOPI_ENABLED: "false"
-      ALLOW_PRIVATE_IP_ADDRESS: "true"
-      JWT_ENABLED: "true"
-      JWT_SECRET: "replace-with-a-strong-random-secret"
-```
+### Option A: All-in-one ReCasaOS / Docker Compose (`compose-files/nextcloud.yml`)
 
-### 2. Configure Nextcloud (`eurooffice-nextcloud`)
-1. In Nextcloud, install and enable the **Euro-Office** connector app (`eurooffice-nextcloud`).
-2. Go to **Administration settings → Euro-Office**:
-   - **Document Editing Service address**: `https://aloneoffice.<box>.box.recasaos.org/` (or `http://<SERVER_LAN_IP>:9280/` for LAN-only IPv4).
-   - **Secret key**: paste the exact same `JWT_SECRET` set in Compose.
-   - *(Optional, if Nextcloud & AloneOffice are on different Docker networks or behind NAT)*: expand **Advanced server settings** and set:
-     - **Document Editing Service address for internal requests from the server**: `http://<SERVER_LAN_IP>:9280/`
-     - **Server address for internal requests from the Document Editing Service**: `http://<NEXTCLOUD_LAN_IP>:<NEXTCLOUD_PORT>/`
-3. Click **Save** — Nextcloud will verify `/healthcheck`, JWT signing, and `ConvertService.ashx`.
+Use [`compose-files/nextcloud.yml`](../compose-files/nextcloud.yml), which bundles Nextcloud, PostgreSQL 18, Redis, an Apache `/eurooffice/` reverse proxy, automatic `occ` tuning, and `nextcloud-office` running `thuiorchid/aloneoffice:latest` behind a single public URL.
+
+1. Edit the `# ====== EDIT HERE ======` block at the top of [`compose-files/nextcloud.yml`](../compose-files/nextcloud.yml):
+   - `public_url`: your public URL (e.g. `https://nextcloud.YOUR_BOX.box.recasaos.org`)
+   - `server_ip`: your server's LAN IPv4
+   - `admin_user`, `admin_password`, `db_password`
+   - `jwt_secret`: a random secret (minimum 32 characters)
+2. Import [`compose-files/nextcloud.yml`](../compose-files/nextcloud.yml) in ReCasaOS (or run `docker compose -f compose-files/nextcloud.yml up -d`) and enable Web Sharing on the Nextcloud app if accessing remotely.
+
+### Option B: Connect AloneOffice to an Existing Nextcloud Instance
+
+1. Deploy [`compose-files/generic.yml`](../compose-files/generic.yml) with `WOPI_ENABLED=false`, `JWT_ENABLED=true`, and a strong `JWT_SECRET`.
+2. In Nextcloud, install and enable the **Euro-Office** connector app (`eurooffice-nextcloud`).
+3. Go to **Administration settings → Euro-Office**:
+   - **Document Editing Service address**: `https://aloneoffice.<box>.box.recasaos.org/` (or `http://<SERVER_LAN_IP>:8080/` for LAN-only IPv4).
+   - **Secret key**: paste the exact same `JWT_SECRET` configured on AloneOffice.
+   - *(Optional, if Nextcloud & AloneOffice are on different Docker networks or behind NAT)*: expand **Advanced server settings** and set internal service/storage URLs.
+4. Click **Save** — Nextcloud will verify `/healthcheck`, JWT signing, and `ConvertService.ashx`.
 
 ---
 
-## Tutorial 3: Bare-Metal Ubuntu / Debian 24.04+ (No Docker, No ReCasaOS)
+## Tutorial 4: Bare-Metal Ubuntu / Debian 24.04+ (No Docker, No ReCasaOS)
 
 Use [`scripts/install-aloneoffice.sh`](../scripts/install-aloneoffice.sh) to build and run AloneOffice directly on Ubuntu 24.04+ with `nginx` and `systemd`.
 
@@ -255,3 +116,16 @@ sudo journalctl -u aloneoffice -f
 curl -sf http://127.0.0.1:8000/healthcheck
 ```
 Configure `nginx` (using `config/nginx/ds.conf`) to proxy port `80`/`443` to `127.0.0.1:8000` if exposing externally.
+
+---
+
+## Custom Fonts (`/custom-fonts`)
+
+AloneOffice ships with **158 curated Latin-ready font families** pre-indexed out of the box (MS Core Fonts, 100 Google Fonts families in static Regular/Bold/Italic/BoldItalic `.ttf`, and open metric-compatible Office equivalents such as `Carlito` ≈ Calibri, `Caladea` ≈ Cambria, `URW Gothic` / `TeX Gyre Adventor` ≈ Century Gothic, `Nimbus Sans` / `TeX Gyre Heros` ≈ Helvetica, `Nimbus Mono PS` / `TeX Gyre Cursor` / `Courier Prime` ≈ Courier).
+
+To add your own `.ttf`, `.otf`, or `.ttc` fonts (such as proprietary `Calibri`, `Century Gothic`, `Helvetica`, or `Goldplay`):
+1. Bind-mount a host directory to `/custom-fonts` (e.g. `/DATA/AppData/aloneoffice/fonts:/custom-fonts`).
+2. On first boot, AloneOffice seeds that folder with its default curated font packs while preserving your host user permissions.
+3. Drop new `.ttf` / `.otf` / `.ttc` files into that folder and restart `aloneoffice`. The entrypoint compares a SHA-256 fingerprint of `/custom-fonts`:
+   - **No changes:** `0s` overhead on boot.
+   - **Changes detected:** automatically runs upstream `documentserver-generate-allfonts.sh` to update `AllFonts.js` and `font_selection.bin` without modifying any engine or UI source code.
