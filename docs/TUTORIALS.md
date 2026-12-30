@@ -17,7 +17,7 @@ All URLs, relay domains, and IPv4 addresses are configured via environment varia
 
 ### 1. Build or pull the AloneOffice image
 ```bash
-git clone --recursive <your-aloneoffice-repo-url> AloneOffice
+git clone --recursive https://github.com/thuiorchid/AloneOffice
 cd AloneOffice
 docker build -t aloneoffice:latest .
 ```
@@ -28,7 +28,7 @@ In ReCasaOS, create a Custom App (or import Compose) using:
 ```yaml
 services:
   aloneoffice:
-    image: aloneoffice:latest
+    image: thuiorchid/aloneoffice:latest
     container_name: aloneoffice
     restart: unless-stopped
     ports:
