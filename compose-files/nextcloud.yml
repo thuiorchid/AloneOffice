@@ -8,7 +8,8 @@ x-settings:
   admin_user: &admin_user ADMIN_USERNAME
   admin_password: &admin_password ADMIN_PASSWORD
   db_password: &db_password DB_PASSWORD
-  jwt_secret: &jwt_secret GENERATE_JWT_SECRET_MIN_32_CHARS
+  # Leave empty to auto-generate and sync a random 48-char JWT secret on first boot
+  jwt_secret: &jwt_secret ""
 # =======================
 
 services:
@@ -221,7 +222,12 @@ services:
         php /var/www/html/occ config:app:set eurooffice DocumentServerUrl --value=/eurooffice/
         php /var/www/html/occ config:app:set eurooffice DocumentServerInternalUrl --value=http://nextcloud-office/
         php /var/www/html/occ config:app:set eurooffice StorageUrl --value=http://nextcloud/
-        printenv EUROOFFICE_JWT_SECRET | xargs -I{} php /var/www/html/occ config:app:set eurooffice jwt_secret --value={}
+        if printenv EUROOFFICE_JWT_SECRET | grep -q .; then
+          printenv EUROOFFICE_JWT_SECRET | xargs -I{} php /var/www/html/occ config:app:set eurooffice jwt_secret --value={}
+        else
+          timeout 60 sh -c 'until [ -s /jwt/secret ]; do sleep 1; done' || true
+          cat /jwt/secret | xargs -I{} php /var/www/html/occ config:app:set eurooffice jwt_secret --value={}
+        fi
         php /var/www/html/occ config:app:set eurooffice jwt_header --value=Authorization
         exit 0
         EOF_HOOK
@@ -281,6 +287,10 @@ services:
       - type: bind
         source: /DATA/AppData/nextcloud/data
         target: /data
+      - type: volume
+        source: nextcloud_jwt
+        target: /jwt
+        read_only: true
     cap_add: []
     networks:
       - nextcloud_network
@@ -293,6 +303,22 @@ services:
     image: thuiorchid/aloneoffice:latest
     pull_policy: if_not_present
     restart: unless-stopped
+    entrypoint:
+      - node
+      - -e
+      - |
+        const fs = require('fs'), crypto = require('crypto'), { spawn } = require('child_process');
+        let s = (process.env.JWT_SECRET || '').trim();
+        if (!s) {
+          if (!fs.existsSync('/jwt/secret') || !fs.readFileSync('/jwt/secret', 'utf8').trim()) {
+            fs.writeFileSync('/jwt/secret', crypto.randomBytes(24).toString('hex'));
+          }
+          s = fs.readFileSync('/jwt/secret', 'utf8').trim();
+        }
+        const child = spawn('/usr/local/bin/entrypoint-aloneoffice.sh', [], { stdio: 'inherit', env: { ...process.env, JWT_SECRET: s } });
+        process.on('SIGTERM', () => child.kill('SIGTERM'));
+        process.on('SIGINT', () => child.kill('SIGINT'));
+        child.on('exit', code => process.exit(code ?? 0));
     deploy:
       resources:
         limits:
@@ -319,6 +345,9 @@ services:
       - type: bind
         source: /DATA/AppData/nextcloud-office/fonts
         target: /custom-fonts
+      - type: volume
+        source: nextcloud_jwt
+        target: /jwt
     devices: []
     cap_add: []
     networks:
@@ -358,6 +387,9 @@ networks:
   nextcloud_network:
     name: nextcloud_network
     driver: bridge
+
+volumes:
+  nextcloud_jwt:
 
 x-casaos:
   author: self

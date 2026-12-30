@@ -72,7 +72,7 @@ Use [`compose-files/nextcloud.yml`](../compose-files/nextcloud.yml), which bundl
    - `public_url`: your public URL (e.g. `https://nextcloud.YOUR_BOX.box.recasaos.org`)
    - `server_ip`: your server's LAN IPv4
    - `admin_user`, `admin_password`, `db_password`
-   - `jwt_secret`: a random secret (minimum 32 characters)
+   - `jwt_secret`: optional (leave `""` to auto-generate and sync a random 48-char secret automatically on first boot)
 2. Import [`compose-files/nextcloud.yml`](../compose-files/nextcloud.yml) in ReCasaOS (or run `docker compose -f compose-files/nextcloud.yml up -d`) and enable Web Sharing on the Nextcloud app if accessing remotely.
 
 ### Option B: Connect AloneOffice to an Existing Nextcloud Instance
